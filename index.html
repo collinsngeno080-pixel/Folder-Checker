@@ -33,19 +33,18 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:9px 16px
 th{position:sticky;top:0;background:var(--card);font-size:14px;color:var(--soft);font-weight:600}.num{text-align:right;font-variant-numeric:tabular-nums}.name{overflow-wrap:anywhere;min-width:180px}
 details{border-bottom:1px solid var(--line)}summary{cursor:pointer;padding:12px 0;font-weight:600}summary .n{margin-left:10px;color:var(--soft);font-weight:400}details>.scroll,details>div{margin-bottom:16px}
 @media(max-width:700px){.sum{grid-template-columns:1fr}.big{border-right:0;border-bottom:1px solid var(--line)}main{padding:24px 16px 60px}}
-@media print{button,fieldset{display:none!important}.scroll{max-height:none;overflow:visible}main{padding:0;max-width:none}:root{color-scheme:light}}
 </style></head><body><main>
 <div id="start"><h1>Folder Check</h1>
-<p class="intro">Choose a folder. The app goes through it and every subfolder, then shows the PDF page total, the pictures, videos and audio, any missing exhibits, and any files that will not open.</p>
+<p class="intro">Choose a folder. The app goes through it and every subfolder, then shows the PDF page total, the pictures, videos, audio and emails, any missing exhibits, and any files that will not open.</p>
 <div id="drop"><button id="pick">Choose a folder</button><p>Or drop the folder here. Your browser will ask permission to view it. Nothing is changed, and nothing is sent over the internet.</p>
 <p>Folder refused? <button id="altbtn">Use the other folder button</button>. It says “upload”, but the files still stay on this computer.</p></div>
 <input type="file" id="alt" webkitdirectory multiple hidden></div>
 <p id="error" role="alert" hidden></p>
 <div id="working" hidden><h1>Checking</h1><p id="status" class="soft" style="margin-top:20px"></p><progress id="bar" max="1"></progress><button id="stop" class="plain">Stop</button></div>
 <div id="report" hidden>
-<div class="top"><div><h1 id="root"></h1><p id="scope"></p></div><div><button id="print" class="plain">Print report</button><button id="again">Check another folder</button></div></div>
+<div class="top"><div><h1 id="root"></h1><p id="scope"></p></div><div><button id="excel" class="plain">Download Excel report</button><button id="again">Check another folder</button></div></div>
 <div class="sum"><div class="big"><span>Total PDF pages</span><strong id="pages"></strong><p id="pagesnote"></p></div>
-<dl><div><dt>PDFs</dt><dd id="nPdf"></dd></div><div><dt>Pictures</dt><dd id="nImg"></dd></div><div><dt>Videos</dt><dd id="nVid"></dd></div><div><dt>Audio</dt><dd id="nAud"></dd></div><div><dt>Other files</dt><dd id="nOth"></dd></div></dl></div>
+<dl><div><dt>PDFs</dt><dd id="nPdf"></dd></div><div><dt>Pictures</dt><dd id="nImg"></dd></div><div><dt>Videos</dt><dd id="nVid"></dd></div><div><dt>Audio</dt><dd id="nAud"></dd></div><div><dt>Emails <span id="emlsplit" class="soft"></span></dt><dd id="nEml"></dd></div><div><dt>Other files</dt><dd id="nOth"></dd></div></dl></div>
 <section><div class="head"><h2>Missing exhibits</h2><span id="missn"></span></div>
 <fieldset><legend>Check numbering</legend><label><input type="radio" name="mode" value="each" checked> in each folder separately</label><label><input type="radio" name="mode" value="all"> across all folders together</label></fieldset><div id="missing"></div></section>
 <section><div class="head"><h2>Files that will not open or look damaged</h2><span id="badn"></span></div><div id="bad"></div></section>
@@ -99,9 +98,9 @@ const IMG = new Set('jpg jpeg jpe jfif png gif bmp dib tif tiff webp heic heif a
 const VID = new Set('mp4 m4v mov avi wmv mkv webm flv f4v mpg mpeg mpe m2v m2ts mts vob 3gp 3g2 asf ogv rm rmvb dav divx'.split(' '));
 const AUD = new Set('mp3 wav m4a aac wma ogg oga opus flac aif aiff aifc amr mid midi ac3 caf dss ds2 m4b au ra'.split(' '));
 const ZIPDOC = new Set('docx docm dotx xlsx xlsm xltx pptx pptm ppsx zip'.split(' '));
-const OLEDOC = new Set('doc xls ppt msg'.split(' '));
+const OLEDOC = new Set('doc xls ppt'.split(' '));
 const extOf = n => { const i = n.lastIndexOf('.'); return i > 0 ? n.slice(i + 1).toLowerCase() : ''; };
-const kindOf = n => { const e = extOf(n); return e === 'pdf' ? 'pdf' : IMG.has(e) ? 'image' : VID.has(e) ? 'video' : AUD.has(e) ? 'audio' : 'other'; };
+const kindOf = n => { const e = extOf(n); return e === 'pdf' ? 'pdf' : IMG.has(e) ? 'image' : VID.has(e) ? 'video' : AUD.has(e) ? 'audio' : e === 'msg' || e === 'eml' ? 'email' : 'other'; };
 const isJunk = n => /^(thumbs\.db|desktop\.ini|\.ds_store)$/i.test(n) || n.startsWith('~$') || n.startsWith('._');
 
 /* ---------- numbered / lettered items ---------- */
@@ -228,6 +227,49 @@ function runs(ms) {
   }
   return out;
 }
+/* ---------- small Excel writer: sheets = [{name, widths, rows, head, filter}]; cell = string | number | {f, v} | {b: value} ---------- */
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u => { let c = 0xFFFFFFFF; for (const b of u) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+const xesc = s => String(s).replace(/[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '\uFFFD').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], dir = []; let at = 0, dirLen = 0;
+  const now = new Date(), tm = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1, dt = now.getFullYear() - 1980 << 9 | now.getMonth() + 1 << 5 | now.getDate();
+  for (const [name, str] of files) {
+    const n = enc.encode(name), d = enc.encode(str), crc = crc32(d);
+    const common = v => { v.setUint16(0, 20, true); v.setUint16(2, 0x800, true); v.setUint16(4, 0, true); v.setUint16(6, tm, true); v.setUint16(8, dt, true); v.setUint32(10, crc, true); v.setUint32(14, d.length, true); v.setUint32(18, d.length, true); v.setUint16(22, n.length, true); };
+    const l = new Uint8Array(30), c = new Uint8Array(46), cv = new DataView(c.buffer);
+    new DataView(l.buffer).setUint32(0, 0x04034b50, true); common(new DataView(l.buffer, 4));
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); common(new DataView(c.buffer, 6)); cv.setUint32(42, at, true);
+    parts.push(l, n, d); dir.push(c, n); at += 30 + n.length + d.length; dirLen += 46 + n.length;
+  }
+  const e = new Uint8Array(22), v = new DataView(e.buffer);
+  v.setUint32(0, 0x06054b50, true); v.setUint16(8, files.length, true); v.setUint16(10, files.length, true); v.setUint32(12, dirLen, true); v.setUint32(16, at, true);
+  return new Blob([...parts, ...dir, e], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+function makeXlsx(sheets) {
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', O = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006/';
+  /* styles: 0 text, 1 number, 2 header, 3 title, 4 bold text, 5 bold number */
+  const styles = X + `<styleSheet xmlns="${M}"><fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="16"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0B5D51"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6">`
+    + [[0, 0, 0], [0, 0, 3], [1, 2, 0], [2, 0, 0], [3, 0, 0], [3, 0, 3]].map(([f, i, n], k) => `<xf numFmtId="${n}" fontId="${f}" fillId="${i}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top"${k === 3 ? '' : ' wrapText="1"'}/></xf>`).join('') + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  const sheet = s => {
+    const row = (r, i) => `<row r="${i + 1}">` + r.map((c, j) => {
+      const ref = letStr(j + 1) + (i + 1), head = i === s.head, bold = c && c.b !== undefined; let v = bold ? c.b : c;
+      if (v == null || v === '') return '';
+      const f = typeof v === 'object' ? v.f : null; if (f) v = v.v;
+      if (typeof v === 'number') return `<c r="${ref}" s="${bold ? 5 : 1}">${f ? `<f>${xesc(f)}</f>` : ''}<v>${v}</v></c>`;
+      return `<c r="${ref}" t="inlineStr" s="${head ? 2 : s.title && i === 0 ? 3 : bold ? 4 : 0}"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+    }).join('') + '</row>';
+    const h = s.head, freeze = h >= 0 ? `<pane ySplit="${h + 1}" topLeftCell="A${h + 2}" activePane="bottomLeft" state="frozen"/>` : '';
+    return X + `<worksheet xmlns="${M}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0">${freeze}</sheetView></sheetViews><cols>${s.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${s.rows.map(row).join('')}</sheetData>`
+      + (h >= 0 && s.rows.length > h + 1 ? `<autoFilter ref="A${h + 1}:${letStr(s.widths.length)}${s.rows.length}"/>` : '') + '<pageSetup orientation="landscape" fitToHeight="0"/></worksheet>';
+  };
+  return zipStore([
+    ['[Content_Types].xml', X + `<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels', X + `<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${O}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', X + `<workbook xmlns="${M}" xmlns:r="${O}"><sheets>${sheets.map((s, i) => `<sheet name="${xesc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', X + `<Relationships xmlns="${P}relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${O}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${O}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', styles], ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheet(s)])]);
+}
 const $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const nf = n => n.toLocaleString(), pl = (n, a, b) => nf(n) + ' ' + (n === 1 ? a : b || a + 's');
@@ -282,16 +324,22 @@ async function checkImage(f, ext) {
 }
 async function checkOffice(f, ext) {
   const h = await readBytes(f, 0, 8), ole = h[0] === 0xD0 && h[1] === 0xCF && h[2] === 0x11 && h[3] === 0xE0;
-  if (OLEDOC.has(ext)) return ole || !/^(doc|xls|ppt|msg)$/.test(ext) || h[0] === 0x50 || /^[{<]/.test(text(h)) ? {} : { bad: 'Possibly damaged', why: 'Does not look like a real .' + ext + ' file inside' };
+  if (OLEDOC.has(ext)) return ole || h[0] === 0x50 || /^[{<]/.test(text(h)) ? {} : { bad: 'Possibly damaged', why: 'Does not look like a real .' + ext + ' file inside' };
   if (ole && ext !== 'zip') return { bad: 'Password', why: 'Needs a password to open' };
   const t = text(await readBytes(f, Math.max(0, f.size - 66000), f.size));
   return h[0] === 0x50 && h[1] === 0x4B && t.includes('PK\x05\x06') ? {} : { bad: 'Damaged', why: 'The file is corrupt or incomplete and will not open' };
+}
+async function checkEmail(f, ext) {
+  const h = await readBytes(f, 0, 65536);
+  if (ext === 'msg') return h[0] === 0xD0 && h[1] === 0xCF && h[2] === 0x11 && h[3] === 0xE0 ? {} : { bad: 'Damaged', why: 'This is not a real Outlook message inside, so it will not open' };
+  return /^(from|to|subject|date|received|message-id|mime-version|return-path|content-type)[ \t]*:/im.test(text(h).replaceAll('\0', '')) ? {} : { bad: 'Damaged', why: 'This is not a real email inside, so it will not open' };
 }
 async function checkFile(it) {
   const f = await it.get(); it.size = f.size;
   if (!f.size) return { bad: 'Empty', why: 'The file is 0 KB; there is nothing in it' };
   if (it.kind === 'pdf') return checkPdf(f);
   if (it.kind === 'image') return checkImage(f, it.ext);
+  if (it.kind === 'email') return checkEmail(f, it.ext);
   if (ZIPDOC.has(it.ext) || OLEDOC.has(it.ext)) return checkOffice(f, it.ext);
   await readBytes(f, 0, 16); return {};
 }
@@ -362,37 +410,44 @@ function drawer(title, count, body) {
   const d = el('details'), s = el('summary'); s.append(el('span', '', title), el('span', 'n', count)); d.append(s, body); return d;
 }
 const byPath = (a, b) => a.path.localeCompare(b.path, undefined, { numeric: true });
+const badOf = tree => [...tree.dirErrors, ...tree.files.filter(f => f.bad).sort((a, b) => (b.kind === 'pdf') - (a.kind === 'pdf') || byPath(a, b))];
+const isTogether = () => document.querySelector('input[name=mode]:checked').value === 'all';
+const seqTitle = r => (r.series ? '“' + r.series + '” ' : '') + r.label + r.first + ' to ' + (r.label.endsWith('-') ? r.label.replace(/^Exhibit /, '') : '') + r.last;
 function render(tree) {
   const of = k => tree.files.filter(f => f.kind === k).sort(byPath);
-  const pdf = of('pdf'), img = of('image'), vid = of('video'), aud = of('audio'), oth = of('other');
+  const pdf = of('pdf'), img = of('image'), vid = of('video'), aud = of('audio'), eml = of('email'), oth = of('other');
   const pages = pdf.reduce((a, f) => a + (f.pages || 0), 0), uncounted = pdf.filter(f => f.pages == null);
   $('root').textContent = tree.root;
   $('scope').textContent = pl(tree.files.length, 'file') + ' in ' + pl(tree.dirs.length + 1, 'folder') + ', including subfolders' + (tree.junk ? '. ' + pl(tree.junk, 'hidden system file') + ' ignored' : '') + (tree.noEmpty ? '. Empty folders cannot be seen with this folder button, so an empty exhibit folder may be reported as missing or not counted' : '');
   $('pages').textContent = nf(pages);
   $('pagesnote').textContent = 'from ' + pl(pdf.length - uncounted.length, 'PDF') + (uncounted.length ? '. Not included: ' + pl(uncounted.length, 'PDF') + ' that could not be opened' : '');
   $('pagesnote').className = uncounted.length ? 'warn' : '';
-  $('nPdf').textContent = nf(pdf.length); $('nImg').textContent = nf(img.length); $('nVid').textContent = nf(vid.length); $('nAud').textContent = nf(aud.length); $('nOth').textContent = nf(oth.length);
+  $('nPdf').textContent = nf(pdf.length); $('nImg').textContent = nf(img.length); $('nVid').textContent = nf(vid.length); $('nAud').textContent = nf(aud.length); $('nEml').textContent = nf(eml.length); $('nOth').textContent = nf(oth.length);
+  const msgs = eml.filter(f => f.ext === 'msg').length; $('emlsplit').textContent = eml.length ? nf(msgs) + ' MSG, ' + nf(eml.length - msgs) + ' EML' : '';
 
   renderMissing(tree);
 
-  const bad = [...tree.dirErrors, ...tree.files.filter(f => f.bad).sort((a, b) => (b.kind === 'pdf') - (a.kind === 'pdf') || byPath(a, b))];
+  const bad = badOf(tree);
   $('badn').textContent = bad.length ? pl(bad.length, 'item') : 'None';
   $('bad').replaceChildren(bad.length ? table([nameCol, { t: 'Problem', f: r => { const d = el('div'); d.append(el('b', '', r.bad), el('div', 'why', r.why)); return d; } }, locCol], bad) : el('p', 'ok', 'Every file that was tested opened.'));
 
   const L = $('lists'); L.replaceChildren();
   L.append(drawer('Page count of every PDF', nf(pdf.length), table([nameCol, { t: 'Pages', num: 1, f: r => r.pages == null ? r.bad : nf(r.pages) }, locCol], pdf)));
   for (const [t, l] of [['Pictures', img], ['Videos', vid], ['Audio', aud]]) L.append(drawer(t, nf(l.length), l.length ? table([nameCol, locCol], l) : el('p', 'ok', 'None found.')));
+  const ed = el('div'); if (eml.length) ed.append(el('p', 'ok', 'Emails are counted as files. Their pages are not in the PDF page total, and files attached inside them are not counted.'));
+  ed.append(eml.length ? table([nameCol, { t: 'Type', f: r => r.ext.toUpperCase() }, locCol], eml) : el('p', 'ok', 'None found.'));
+  L.append(drawer('Emails (MSG and EML)', nf(eml.length), ed));
   const od = el('div'); if (oth.some(f => /^(zip|rar|7z)$/.test(f.ext))) od.append(el('p', 'ok', 'Zip files are counted as one file. The app does not look inside them, so unzip them first if they hold exhibits.'));
   od.append(oth.length ? table([nameCol, { t: 'Type', f: r => r.ext ? '.' + r.ext : 'none' }, locCol], oth) : el('p', 'ok', 'None found.'));
-  L.append(drawer('Other files (Word, Excel, email and so on)', nf(oth.length), od));
+  L.append(drawer('Other files (Word, Excel and so on)', nf(oth.length), od));
 }
 function renderMissing(tree) {
-  const together = document.querySelector('input[name=mode]:checked').value === 'all';
+  const together = isTogether();
   const { results, skipped } = checkSequences([...tree.files, ...tree.dirs], together);
   const gaps = results.filter(r => r.missing.length || r.before || r.empty.length), n = results.reduce((a, r) => a + r.missing.length, 0);
   $('missn').textContent = n ? nf(n) + ' missing' : gaps.length ? 'Check notes' : 'None';
   const box = $('missing'); box.replaceChildren();
-  const title = r => (r.series ? '“' + r.series + '” ' : '') + r.label + r.first + ' to ' + (r.label.endsWith('-') ? r.label.replace(/^Exhibit /, '') : '') + r.last;
+  const title = seqTitle;
   for (const r of gaps) {
     const a = el('article', 'seq'); 
     a.append(el('div', 'loc', r.dir == null ? 'All folders together' : show(r.dir)), el('h3', '', title(r)));
@@ -412,6 +467,40 @@ function renderMissing(tree) {
   if (skipped.length) box.append(drawer('Numbered names not checked for gaps', nf(skipped.length), table([{ t: 'Set', f: title }, { t: 'Reason', f: r => r.why }, lcol], skipped)));
 }
 
+/* ---------- Excel report ---------- */
+function reportSheets(tree) {
+  const of = k => tree.files.filter(f => f.kind === k).sort(byPath), loc = f => show(f.dir);
+  const pdf = of('pdf'), eml = of('email'), ok = pdf.filter(f => f.pages != null), pages = ok.reduce((a, f) => a + f.pages, 0), bad = badOf(tree);
+  const { results, skipped } = checkSequences([...tree.files, ...tree.dirs], isTogether());
+  const seq = [];
+  for (const r of results) {
+    const at = r.dir == null ? 'All folders together' : show(r.dir), t = seqTitle(r), pre = r.label.trim() ? r.label : '';
+    for (const x of r.runs) seq.push(['Missing', pre + x.text, t, at, x.elsewhere ? 'Not in this folder, but one was found in ' + show(x.elsewhere) : '']);
+    if (r.before) seq.push(['Check', pre + r.before, t, at, 'The set starts at ' + r.first + '. Check whether these should be here too']);
+    for (const e of r.empty) seq.push(['Empty folder', e, t, at, 'The folder is there but has nothing inside']);
+  }
+  const order = { Missing: 0, 'Empty folder': 1, Check: 2 }; seq.sort((a, b) => order[a[0]] - order[b[0]]);
+  for (const r of results) if (!r.runs.length && !r.before && !r.empty.length) seq.push(['Complete', '', seqTitle(r), r.dir == null ? 'All folders together' : show(r.dir), '']);
+  for (const r of skipped) seq.push(['Not checked', '', seqTitle(r), r.dir == null ? 'All folders together' : show(r.dir), 'Reason: ' + r.why]);
+  const list = (name, l, cols, widths) => ({ name, head: 0, widths, rows: [cols.map(c => c[0]), ...l.map(f => cols.map(c => c[1](f)))] });
+  const N = ['File', f => f.name], T = ['Type', f => f.ext ? f.ext.toUpperCase() : 'None'], P = ['Location', loc], w = [50, 10, 80];
+  const n = k => of(k).length, msgs = eml.filter(f => f.ext === 'msg').length, miss = results.reduce((a, r) => a + r.missing.length, 0);
+  const sum = [['Folder Check: ' + tree.root], ['Checked on ' + new Date().toLocaleString()], [],
+    [{ b: 'Total PDF pages' }, { b: pdf.length ? { f: `SUM(PDFs!B2:B${pdf.length + 1})`, v: pages } : 0 }, pdf.length > ok.length ? 'Not included: ' + pl(pdf.length - ok.length, 'PDF') + ' that could not be opened' : ''],
+    ['PDFs', pdf.length], ['Pictures', n('image')], ['Videos', n('video')], ['Audio', n('audio')],
+    ['Emails', eml.length, eml.length ? nf(msgs) + ' MSG, ' + nf(eml.length - msgs) + ' EML. Not in the page total until converted to PDF' : ''],
+    ['Other files', n('other')], [{ b: 'All files' }, { b: { f: 'SUM(B5:B10)', v: tree.files.length } }, tree.junk ? pl(tree.junk, 'hidden system file') + ' ignored' : ''],
+    ['Folders', tree.dirs.length + 1, tree.noEmpty ? 'Empty folders could not be seen with the folder button used' : ''], [],
+    [{ b: 'Missing exhibits' }, { b: miss }, 'Numbering checked ' + (isTogether() ? 'across all folders together' : 'in each folder separately') + '. See the Exhibits sheet'],
+    [{ b: 'Files that will not open or look damaged' }, { b: bad.length }, bad.length ? 'See the Problem files sheet' : '']];
+  return [{ name: 'Summary', title: true, head: -1, widths: [42, 14, 75], rows: sum },
+    { name: 'Exhibits', head: 0, widths: [14, 24, 32, 60, 60], rows: [['Status', 'Item', 'Set', 'Location', 'Note'], ...seq] },
+    list('Problem files', bad, [N, ['Problem', f => f.bad], ['Detail', f => f.why], P], [44, 18, 60, 70]),
+    list('PDFs', pdf, [N, ['Pages', f => f.pages ?? f.bad], P], [50, 16, 80]),
+    list('Pictures', of('image'), [N, T, P], w), list('Videos', of('video'), [N, T, P], w), list('Audio', of('audio'), [N, T, P], w),
+    list('Emails', eml, [N, T, P], w), list('Other files', of('other'), [N, T, P], w)];
+}
+
 /* ---------- buttons ---------- */
 $('pick').onclick = async () => {
   if (!window.showDirectoryPicker) return $('alt').click();
@@ -422,7 +511,11 @@ $('altbtn').onclick = () => $('alt').click();
 $('alt').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) run(async () => fromInput(f)); else fail('That folder has no files in it.'); };
 $('again').onclick = () => { $('report').hidden = true; $('start').hidden = false; };
 $('stop').onclick = () => { stop = true; status('Stopping…'); };
-$('print').onclick = () => { document.querySelectorAll('details').forEach(d => d.open = true); window.print(); };
+$('excel').onclick = () => {
+  const a = el('a'); a.href = URL.createObjectURL(makeXlsx(reportSheets(last)));
+  a.download = (last.root.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Folder') + ' - Folder Check.xlsx'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+};
 document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => last && renderMissing(last));
 addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
